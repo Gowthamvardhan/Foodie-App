@@ -1,0 +1,3 @@
+com\foodie\admin\data\DataSeederTest.class
+com\foodie\admin\service\OrderIntakeServiceTest.class
+com\foodie\admin\service\PortalServiceTest.class
