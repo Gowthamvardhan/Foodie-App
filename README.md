@@ -1,1 +1,0 @@
-Foodie multi-portal application
