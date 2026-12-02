@@ -32,7 +32,7 @@ export function AuthProvider({ children }) {
 const GeoCtx = createContext(null);
 export const useGeo = () => useContext(GeoCtx);
 
-const DEFAULT_LOC = { label: 'Visakhapatnam, Andhra Pradesh', full: 'Visakhapatnam, Andhra Pradesh', lat: 17.6868, lon: 83.2185 };
+const DEFAULT_LOC = { label: 'Detecting location…', full: 'Accessing your current location…', lat: 17.6868, lon: 83.2185, isFallback: true };
 
 async function reverseGeocode(lat, lon) {
   try {
@@ -62,7 +62,11 @@ export async function searchPlaces(q) {
 export function GeoProvider({ children }) {
   const { user } = useAuth();
   const [loc, setLocState] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('foodie_loc')) || DEFAULT_LOC; } catch { return DEFAULT_LOC; }
+    try {
+      const saved = JSON.parse(localStorage.getItem('foodie_loc'));
+      if (saved && saved.label && saved.label !== 'Visakhapatnam, Andhra Pradesh') return saved;
+      return DEFAULT_LOC;
+    } catch { return DEFAULT_LOC; }
   });
   const [detecting, setDetecting] = useState(false);
   const [open, setOpen] = useState(false); // location drawer
@@ -106,6 +110,19 @@ export function GeoProvider({ children }) {
       }),
     [setLoc]
   );
+
+  const autoTriedRef = useRef(false);
+  useEffect(() => {
+    if (autoTriedRef.current) return;
+    autoTriedRef.current = true;
+    try {
+      const saved = JSON.parse(localStorage.getItem('foodie_loc'));
+      if (saved && saved.label && saved.label !== 'Visakhapatnam, Andhra Pradesh' && !saved.isFallback) return;
+    } catch { /* ignore */ }
+    detect().catch(() => {
+      setLocState((prev) => prev.isFallback ? { ...prev, label: 'Current location', full: 'Allow location access or choose an area' } : prev);
+    });
+  }, [detect]);
 
   return <GeoCtx.Provider value={{ loc, setLoc, detect, detecting, open, setOpen }}>{children}</GeoCtx.Provider>;
 }

@@ -13,6 +13,7 @@ com\foodie\customer\repo\Repos$UserRepo.class
 com\foodie\customer\web\InternalOrderSyncController$RestaurantOnlineReq.class
 com\foodie\customer\web\OrderController.class
 com\foodie\customer\web\InternalOrderSyncController$MenuSyncReq.class
+com\foodie\customer\web\InternalOrderSyncController$CustomerStatusSyncReq.class
 com\foodie\customer\repo\Repos$RestaurantRepo.class
 com\foodie\customer\model\OrderStatus.class
 com\foodie\customer\service\NotificationService.class

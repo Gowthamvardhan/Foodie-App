@@ -47,13 +47,23 @@ public class IntegrationSyncService {
     private String orderSourceKey;
 
     public void notifyCustomerRegistered(User user) {
+        syncCustomerToAdmin(user);
+    }
+
+    public void notifyCustomerUpdated(User user) {
+        syncCustomerToAdmin(user);
+    }
+
+    private void syncCustomerToAdmin(User user) {
+        if (user == null || user.getEmail() == null) return;
         try {
             HttpHeaders headers = internalHeaders();
-            Map<String, Object> payload = Map.of(
-                    "email", user.getEmail(),
-                    "name", user.getName(),
-                    "phone", user.getPhone() != null ? user.getPhone() : "",
-                    "profileId", "C" + user.getId());
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("email", user.getEmail());
+            payload.put("name", user.getName() != null ? user.getName() : "Foodie Customer");
+            payload.put("phone", user.getPhone() != null ? user.getPhone() : "");
+            payload.put("profileId", "CUST-" + user.getId());
+            payload.put("city", user.getLocationLabel() != null ? user.getLocationLabel() : "");
             rest.postForEntity(adminUrl + "/api/internal/sync/customer", new HttpEntity<>(payload, headers), String.class);
         } catch (Exception ex) {
             log.debug("Admin customer sync skipped: {}", ex.getMessage());

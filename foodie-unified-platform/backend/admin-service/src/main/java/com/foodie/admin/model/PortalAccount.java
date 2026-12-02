@@ -48,8 +48,11 @@ public class PortalAccount {
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
     public String getRole() { return role; }
     public String getDisplayName() { return displayName; }
+    public void setDisplayName(String displayName) { this.displayName = displayName; }
     public String getProfileId() { return profileId; }
+    public void setProfileId(String profileId) { this.profileId = profileId; }
     public String getPhone() { return phone; }
+    public void setPhone(String phone) { this.phone = phone; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
 }

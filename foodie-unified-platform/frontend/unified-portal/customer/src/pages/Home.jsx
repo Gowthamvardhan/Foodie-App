@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { api } from '../api';
 import { useGeo } from '../context.jsx';
 import RestaurantCard from '../components/RestaurantCard.jsx';
-
-const HOT_DISHES = new Set(['Biryani', 'Pizza', 'South Indian', 'Chinese', 'Burgers', 'Kebabs', 'Seafood', 'Street Food']);
+import ChillHeroSection from '../components/ChillHeroSection.jsx';
 
 const CUISINES = [
   ['Biryani', 'photo-1563379091339-03246963d51a'],
@@ -211,30 +210,73 @@ export default function Home() {
   const [cuisine, setCuisine] = useState('');
   const [sort, setSort] = useState('');
   const [chips, setChips] = useState({ fast: false, rating: false, veg: false, cheap: false });
+  const wishSectionRef = useRef(null);
+  const wishInViewRef = useRef(false);
   const [animRun, setAnimRun] = useState(0);
-  const [stagePhase, setStagePhase] = useState('walking'); // 'walking' -> 'magic' -> 'reveal' -> 'done'
+  const [stagePhase, setStagePhase] = useState('idle'); // 'idle' -> 'walking' -> 'magic' -> 'reveal' -> 'done'
 
-  // Replay the 3D cartoon cook walk -> magic action -> items in same line -> cook disappear sequence every time user visits Home
+  // Play the 3D cartoon cook walk -> magic action -> items reveal -> cook vanish animation
+  // once each time #wishSection enters the viewport (scrolling down OR scrolling back up)
   useEffect(() => {
-    setAnimRun((n) => n + 1);
+    const el = wishSectionRef.current;
+    if (!el) return undefined;
+
+    wishInViewRef.current = false;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+
+        if (!entry.isIntersecting) {
+          // Section completely left the viewport — arm it to play once on next scroll into view
+          wishInViewRef.current = false;
+          return;
+        }
+
+        if (entry.intersectionRatio >= 0.15 && !wishInViewRef.current) {
+          wishInViewRef.current = true;
+          setAnimRun((n) => n + 1);
+        }
+      },
+      { threshold: [0, 0.15] }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [location.key, location.pathname]);
 
   useEffect(() => {
-    const replay = () => setAnimRun((n) => n + 1);
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') setAnimRun((n) => n + 1);
+    const replayIfVisible = () => {
+      const el = wishSectionRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const visible = rect.bottom > 0 && rect.top < window.innerHeight;
+      if (visible) {
+        wishInViewRef.current = true;
+        setAnimRun((n) => n + 1);
+      } else {
+        wishInViewRef.current = false;
+      }
     };
-    window.addEventListener('foodie-home-visit', replay);
-    window.addEventListener('pageshow', replay);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') replayIfVisible();
+    };
+    window.addEventListener('foodie-home-visit', replayIfVisible);
+    window.addEventListener('pageshow', replayIfVisible);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      window.removeEventListener('foodie-home-visit', replay);
-      window.removeEventListener('pageshow', replay);
+      window.removeEventListener('foodie-home-visit', replayIfVisible);
+      window.removeEventListener('pageshow', replayIfVisible);
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
 
   useEffect(() => {
+    if (animRun === 0) {
+      setStagePhase('idle');
+      return undefined;
+    }
     setStagePhase('walking');
     const tMagic = setTimeout(() => setStagePhase('magic'), 1850);
     const tReveal = setTimeout(() => setStagePhase('reveal'), 2550);
@@ -265,8 +307,10 @@ export default function Home() {
   const toggle = (k) => setChips({ ...chips, [k]: !chips[k] });
 
   return (
-    <div className="container">
-      <section className="craving-board">
+    <>
+      <ChillHeroSection />
+      <div className="container">
+      <section id="wishSection" ref={wishSectionRef} className="craving-board">
         <div className="craving-heading">
           <span className="craving-eyebrow">THE FLAVOUR FINDER</span>
           <h2 className="sec-h">Tell me, what you wish!</h2>
@@ -298,9 +342,6 @@ export default function Home() {
                 style={{ animationDelay: `${2.55 + index * 0.055}s` }}
               >
                 <span className="cuisine-pic">
-                  {HOT_DISHES.has(name) && (
-                    <span className="hot-steam" aria-hidden="true"><i /><i /><i /></span>
-                  )}
                   <img
                     src={cuisinePhoto(image)}
                     alt=""
@@ -314,14 +355,6 @@ export default function Home() {
           </div>
         </div>
       </section>
-
-      <aside className="delivery-highlight">
-        <span className="delivery-highlight-icon" aria-hidden="true">🚲</span>
-        <div>
-          <b>Free delivery on every order</b>
-          <span>No minimum spend. Your favourites, delivered for free.</span>
-        </div>
-      </aside>
 
       <hr className="sep" />
 
@@ -357,5 +390,6 @@ export default function Home() {
         <div className="grid">{shown.map((r) => <RestaurantCard key={r.id} r={r} />)}</div>
       </section>
     </div>
+    </>
   );
 }

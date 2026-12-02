@@ -45,7 +45,7 @@ public class InternalSyncController {
         this.internalKey = internalKey;
     }
 
-    public record CustomerSyncReq(String email, String name, String phone, String profileId) {}
+    public record CustomerSyncReq(String email, String name, String phone, String profileId, String city) {}
     public record SellerSyncReq(String sellerId, String name, String ownerName, String email,
                                 String phone, String cuisine, String address) {}
     public record SellerAppSyncReq(String email, String passwordHash, String restaurantName,
@@ -67,14 +67,33 @@ public class InternalSyncController {
             @RequestHeader(value = "X-Internal-Key", required = false) String key,
             @RequestBody CustomerSyncReq req) {
         checkKey(key);
-        if (req.email() != null && accounts.findByEmailIgnoreCase(req.email().trim()).isEmpty()) {
-            accounts.save(new PortalAccount(
-                    req.email().trim().toLowerCase(),
-                    encoder.encode("synced-customer"),
-                    "CUSTOMER",
-                    req.name(),
-                    req.profileId(),
-                    req.phone()));
+        if (req.email() != null && !req.email().isBlank()) {
+            String normalizedEmail = req.email().trim().toLowerCase();
+            var existingOpt = accounts.findByEmailIgnoreCase(normalizedEmail);
+            if (existingOpt.isEmpty() && req.profileId() != null && !req.profileId().isBlank()) {
+                existingOpt = accounts.findByProfileId(req.profileId().trim());
+            }
+            if (existingOpt.isPresent()) {
+                PortalAccount acc = existingOpt.get();
+                if (req.name() != null && !req.name().isBlank()) {
+                    acc.setDisplayName(req.name().trim());
+                }
+                if (req.phone() != null) {
+                    acc.setPhone(req.phone().trim());
+                }
+                if (req.profileId() != null && !req.profileId().isBlank()) {
+                    acc.setProfileId(req.profileId().trim());
+                }
+                accounts.save(acc);
+            } else {
+                accounts.save(new PortalAccount(
+                        normalizedEmail,
+                        encoder.encode("synced-customer"),
+                        "CUSTOMER",
+                        req.name() != null ? req.name().trim() : "Foodie Customer",
+                        req.profileId() != null ? req.profileId().trim() : null,
+                        req.phone() != null ? req.phone().trim() : ""));
+            }
         }
         return Map.of("synced", true);
     }

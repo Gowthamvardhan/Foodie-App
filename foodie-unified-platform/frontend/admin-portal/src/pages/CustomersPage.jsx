@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { ErrorBox, Loading } from "../components/State.jsx";
@@ -8,24 +8,39 @@ import Badge from "../components/Badge.jsx";
 import { inr, useFetch } from "../utils.js";
 
 export default function CustomersPage() {
-  const { data, error, loading } = useFetch("/api/customers");
+  const { data, error, loading, reload } = useFetch("/api/customers");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("ALL");
   const navigate = useNavigate();
+
+  // Keep customer list fresh automatically when admin switches tabs or waits
+  useEffect(() => {
+    const id = setInterval(reload, 10000);
+    const onFocus = () => reload();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [reload]);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (data || []).filter(
       (c) =>
         (filter === "ALL" || c.status === filter) &&
-        (!q || [c.name, c.email, c.phone, c.address].some((v) => v.toLowerCase().includes(q)))
+        (!q ||
+          [c.name, c.email, c.phone, c.address, c.city].some((v) =>
+            String(v || "").toLowerCase().includes(q)
+          ))
     );
   }, [data, query, filter]);
 
-  if (loading) return <Loading />;
-  if (error) return <ErrorBox message={error} />;
+  if (loading && !data) return <Loading />;
+  if (error && !data) return <ErrorBox message={error} />;
 
-  const count = (s) => data.filter((c) => c.status === s).length;
+  const list = data || [];
+  const count = (s) => list.filter((c) => c.status === s).length;
 
   return (
     <div className="card">
@@ -36,7 +51,7 @@ export default function CustomersPage() {
         active={filter}
         onFilter={setFilter}
         filters={[
-          { value: "ALL", label: "All", count: data.length },
+          { value: "ALL", label: "All", count: list.length },
           { value: "ACTIVE", label: "Active", count: count("ACTIVE") },
           { value: "BLOCKED", label: "Blocked", count: count("BLOCKED") },
         ]}
@@ -69,10 +84,10 @@ export default function CustomersPage() {
                       </div>
                     </div>
                   </td>
-                  <td>{c.phone}</td>
+                  <td>{c.phone || "—"}</td>
                   <td>{c.totalOrders}</td>
                   <td className="strong">{inr(c.totalSpent)}</td>
-                  <td className="muted nowrap">{c.joinedOn}</td>
+                  <td className="muted nowrap">{c.joinedOn || "—"}</td>
                   <td>
                     <Badge value={c.status} />
                   </td>

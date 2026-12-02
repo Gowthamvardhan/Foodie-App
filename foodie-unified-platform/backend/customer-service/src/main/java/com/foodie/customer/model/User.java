@@ -20,5 +20,6 @@ public class User {
     private Double lat;
     private Double lon;
     private String locationLabel;
+    private String status = "ACTIVE";
     private Instant createdAt = Instant.now();
 }

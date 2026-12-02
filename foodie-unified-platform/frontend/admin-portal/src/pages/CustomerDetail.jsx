@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Ban, CheckCircle2, Calendar, Mail, MapPin, Phone } from "lucide-react";
 import { ErrorBox, Loading } from "../components/State.jsx";
@@ -15,8 +15,19 @@ export default function CustomerDetail() {
   const { data, error, loading, reload } = useFetch(`/api/customers/${id}`);
   const [busy, setBusy] = useState(false);
 
+  // Keep customer details fresh when customer updates profile/location/orders
+  useEffect(() => {
+    const timer = setInterval(reload, 10000);
+    const onFocus = () => reload();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [reload]);
+
   if (loading && !data) return <Loading />;
-  if (error) return <ErrorBox message={error} />;
+  if (error && !data) return <ErrorBox message={error} />;
 
   const { profile: c, orders } = data;
   const blocked = c.status === "BLOCKED";
@@ -45,10 +56,10 @@ export default function CustomerDetail() {
           </div>
           <div className="muted">Customer ID · {c.id}</div>
           <div className="info-grid">
-            <InfoRow icon={Mail} label="Email">{c.email}</InfoRow>
-            <InfoRow icon={Phone} label="Phone">{c.phone}</InfoRow>
-            <InfoRow icon={MapPin} label="Delivery address">{c.address}</InfoRow>
-            <InfoRow icon={Calendar} label="Member since">{c.joinedOn}</InfoRow>
+            <InfoRow icon={Mail} label="Email">{c.email || "—"}</InfoRow>
+            <InfoRow icon={Phone} label="Phone">{c.phone || "—"}</InfoRow>
+            <InfoRow icon={MapPin} label="Delivery address">{c.address || c.city || "—"}</InfoRow>
+            <InfoRow icon={Calendar} label="Member since">{c.joinedOn || "—"}</InfoRow>
           </div>
         </div>
         <div className="profile-actions">
@@ -63,7 +74,7 @@ export default function CustomerDetail() {
         <div className="tile"><span>Total orders</span><strong>{c.totalOrders}</strong></div>
         <div className="tile"><span>Total spent</span><strong>{inr(c.totalSpent)}</strong></div>
         <div className="tile"><span>Avg. order value</span><strong>{inr(avg)}</strong></div>
-        <div className="tile"><span>City</span><strong>{c.city}</strong></div>
+        <div className="tile"><span>City</span><strong>{c.city || "—"}</strong></div>
       </div>
 
       <div className="card">

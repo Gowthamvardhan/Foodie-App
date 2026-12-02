@@ -5,11 +5,17 @@ import com.foodie.customer.model.OrderEntity;
 import com.foodie.customer.model.OrderStatus;
 import com.foodie.customer.model.Restaurant;
 import com.foodie.customer.model.Rider;
+import com.foodie.customer.model.Address;
+import com.foodie.customer.repo.Repos.AddressRepo;
 import com.foodie.customer.repo.Repos.MenuItemRepo;
 import com.foodie.customer.repo.Repos.OrderRepo;
 import com.foodie.customer.repo.Repos.RestaurantRepo;
 import com.foodie.customer.repo.Repos.RiderRepo;
 import com.foodie.customer.repo.Repos.UserRepo;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
+import java.util.Locale;
 import com.foodie.customer.service.NotificationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,6 +37,7 @@ public class InternalOrderSyncController {
     private final RestaurantRepo restaurants;
     private final MenuItemRepo menuItems;
     private final UserRepo users;
+    private final AddressRepo addresses;
     private final NotificationService notifications;
 
     @Value("${foodie.integration.internal-key:foodie-internal-dev-key}")
@@ -42,6 +49,7 @@ public class InternalOrderSyncController {
     public record MenuItemSyncDto(String name, String description, int price, boolean veg,
                                   String category, boolean available, String imageUrl) {}
     public record MenuSyncReq(Long sellerId, List<MenuItemSyncDto> items) {}
+    public record CustomerStatusSyncReq(String profileId, String email, String status) {}
 
     private void checkKey(String key) {
         if (key == null || !key.equals(internalKey)) {
@@ -96,17 +104,70 @@ public class InternalOrderSyncController {
     }
 
     @GetMapping("/customers")
+    @Transactional(readOnly = true)
     public List<Map<String, Object>> listCustomers(
             @RequestHeader(value = "X-Internal-Key", required = false) String key) {
         checkKey(key);
+        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH)
+                .withZone(ZoneId.of("Asia/Kolkata"));
         return users.findAll().stream()
-                .map(u -> Map.<String, Object>of(
-                        "id", "C" + u.getId(),
-                        "name", u.getName() != null ? u.getName() : "Foodie Customer",
-                        "email", u.getEmail() != null ? u.getEmail() : "",
-                        "phone", u.getPhone() != null ? u.getPhone() : "",
-                        "city", u.getLocationLabel() != null && !u.getLocationLabel().isBlank() ? u.getLocationLabel() : "Visakhapatnam"))
+                .map(u -> {
+                    List<Address> savedAddrs = addresses.findByUserIdOrderByIdDesc(u.getId());
+                    String address = !savedAddrs.isEmpty() && savedAddrs.get(0).getLine() != null
+                            ? savedAddrs.get(0).getLine()
+                            : (u.getLocationLabel() != null ? u.getLocationLabel() : "");
+                    String city = u.getLocationLabel() != null && !u.getLocationLabel().isBlank()
+                            ? u.getLocationLabel()
+                            : "Not set";
+                    String joinedOn = u.getCreatedAt() != null ? fmt.format(u.getCreatedAt()) : "";
+                    List<OrderEntity> userOrders = orders.findByUserIdOrderByIdDesc(u.getId());
+                    double totalSpent = userOrders.stream()
+                            .filter(o -> o.getStatus() != OrderStatus.CANCELLED)
+                            .mapToDouble(OrderEntity::getTotal)
+                            .sum();
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("id", "CUST-" + u.getId());
+                    row.put("name", u.getName() != null ? u.getName() : "Foodie Customer");
+                    row.put("email", u.getEmail() != null ? u.getEmail() : "");
+                    row.put("phone", u.getPhone() != null ? u.getPhone() : "");
+                    row.put("city", city);
+                    row.put("address", address);
+                    row.put("joinedOn", joinedOn);
+                    row.put("status", u.getStatus() != null && !u.getStatus().isBlank() ? u.getStatus() : "ACTIVE");
+                    row.put("totalOrders", userOrders.size());
+                    row.put("totalSpent", totalSpent);
+                    return row;
+                })
                 .toList();
+    }
+
+    @PostMapping("/customers/status")
+    @Transactional
+    public Map<String, Object> syncCustomerStatus(
+            @RequestHeader(value = "X-Internal-Key", required = false) String key,
+            @RequestBody CustomerStatusSyncReq req) {
+        checkKey(key);
+        String nextStatus = req.status() != null && "BLOCKED".equalsIgnoreCase(req.status().trim())
+                ? "BLOCKED" : "ACTIVE";
+        com.foodie.customer.model.User target = null;
+        if (req.email() != null && !req.email().isBlank()) {
+            target = users.findByEmailIgnoreCase(req.email().trim()).orElse(null);
+        }
+        if (target == null && req.profileId() != null && !req.profileId().isBlank()) {
+            String digits = req.profileId().replaceAll("[^0-9]", "");
+            if (!digits.isBlank()) {
+                try {
+                    target = users.findById(Long.parseLong(digits)).orElse(null);
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        if (target != null) {
+            target.setStatus(nextStatus);
+            users.save(target);
+            return Map.of("synced", true, "userId", target.getId(), "status", nextStatus);
+        }
+        return Map.of("synced", false);
     }
 
     @PostMapping("/restaurants/sync")

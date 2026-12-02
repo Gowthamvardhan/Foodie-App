@@ -90,13 +90,32 @@ public class AdminService {
 
     // ---------------------------------------------------------------- customers
     public synchronized List<Customer> customers() {
-        Map<String, Customer> result = new LinkedHashMap<>(data.customers);
         List<Order> allOrders = allOrders();
-        portalAccountRepo.findByRole("CUSTOMER").forEach(account -> {
-            String pid = account.getProfileId() != null ? account.getProfileId() : ("C" + account.getId());
-            result.putIfAbsent(pid, customerFromAccount(account, allOrders));
-        });
-        fetchLiveCustomers(allOrders).forEach(c -> result.putIfAbsent(c.id(), c));
+        Map<String, Customer> result = new LinkedHashMap<>();
+        java.util.Set<String> seenEmails = new java.util.HashSet<>();
+
+        // 1. Live customers from customer-service (always freshest source of truth)
+        for (Customer live : fetchLiveCustomers(allOrders)) {
+            result.put(live.id(), live);
+            if (live.email() != null && !live.email().isBlank()) {
+                seenEmails.add(live.email().trim().toLowerCase(Locale.ROOT));
+            }
+        }
+
+        // 2. Fallback to synced customer portal accounts not already in live list
+        for (PortalAccount account : portalAccountRepo.findByRole("CUSTOMER")) {
+            String emailKey = account.getEmail() != null ? account.getEmail().trim().toLowerCase(Locale.ROOT) : "";
+            if (!emailKey.isBlank() && seenEmails.contains(emailKey)) continue;
+            String pid = account.getProfileId() != null && !account.getProfileId().isBlank()
+                    ? account.getProfileId() : ("CUST-" + account.getId());
+            if (!result.containsKey(pid)) {
+                result.put(pid, customerFromAccount(account, allOrders));
+                if (!emailKey.isBlank()) seenEmails.add(emailKey);
+            }
+        }
+
+        // 3. Demo customers (C1..C8) appended after live customers without colliding
+        data.customers.forEach((id, demoCust) -> result.putIfAbsent(id, demoCust));
         return new ArrayList<>(result.values());
     }
 
@@ -112,25 +131,41 @@ public class AdminService {
             if (res.getBody() == null) return List.of();
             List<Customer> out = new ArrayList<>();
             for (Map<String, Object> m : res.getBody()) {
-                String id = String.valueOf(m.getOrDefault("id", ""));
+                String id = String.valueOf(m.getOrDefault("id", "")).trim();
                 if (id.isBlank()) continue;
-                List<Order> custOrders = allOrders.stream()
-                        .filter(o -> Objects.equals(id, o.customerId())).toList();
-                double spent = custOrders.stream()
+                String name = String.valueOf(m.getOrDefault("name", "Foodie Customer"));
+                String email = String.valueOf(m.getOrDefault("email", ""));
+                String phone = String.valueOf(m.getOrDefault("phone", ""));
+                String city = String.valueOf(m.getOrDefault("city", "Not set"));
+                String address = String.valueOf(m.getOrDefault("address", ""));
+                String joinedOn = String.valueOf(m.getOrDefault("joinedOn", ""));
+                if (joinedOn.isBlank()) joinedOn = today();
+
+                // Preserve admin-managed status (ACTIVE / BLOCKED) from portalAccountRepo
+                String status = resolveCustomerStatus(id, email);
+
+                List<Order> custOrders = matchingCustomerOrders(allOrders, id, name);
+                int liveOrderCount = m.get("totalOrders") instanceof Number n ? n.intValue() : 0;
+                double liveSpent = m.get("totalSpent") instanceof Number n ? n.doubleValue() : 0.0;
+                double orderSpent = custOrders.stream()
                         .filter(o -> Objects.equals("DELIVERED", o.status()))
                         .mapToDouble(Order::amount).sum();
+
+                int totalOrders = Math.max(liveOrderCount, custOrders.size());
+                double totalSpent = Math.max(liveSpent, orderSpent);
+
                 out.add(new Customer(
                         id,
-                        String.valueOf(m.getOrDefault("name", "Foodie Customer")),
-                        String.valueOf(m.getOrDefault("email", "")),
-                        String.valueOf(m.getOrDefault("phone", "")),
+                        name,
+                        email,
+                        phone,
                         null,
-                        String.valueOf(m.getOrDefault("city", "Visakhapatnam")),
-                        "",
-                        today(),
-                        "ACTIVE",
-                        custOrders.size(),
-                        spent));
+                        city,
+                        address,
+                        joinedOn,
+                        status,
+                        totalOrders,
+                        totalSpent));
             }
             return out;
         } catch (Exception ignored) {
@@ -138,19 +173,79 @@ public class AdminService {
         }
     }
 
+    private String resolveCustomerStatus(String id, String email) {
+        var byPid = portalAccountRepo.findByProfileId(id);
+        if (byPid.isPresent() && byPid.get().getStatus() != null) {
+            return byPid.get().getStatus();
+        }
+        if (email != null && !email.isBlank()) {
+            var byEmail = portalAccountRepo.findByEmailIgnoreCase(email.trim());
+            if (byEmail.isPresent() && byEmail.get().getStatus() != null) {
+                return byEmail.get().getStatus();
+            }
+        }
+        Customer cached = data.customers.get(id);
+        if (cached != null && cached.status() != null) {
+            return cached.status();
+        }
+        return "ACTIVE";
+    }
+
+    private List<Order> matchingCustomerOrders(List<Order> allOrders, String id, String name) {
+        return allOrders.stream()
+                .filter(o -> Objects.equals(id, o.customerId())
+                        || (name != null && !name.isBlank()
+                        && (o.customerId() == null || o.customerId().isBlank() || "EXTERNAL".equalsIgnoreCase(o.customerId()))
+                        && name.equalsIgnoreCase(o.customerName())))
+                .toList();
+    }
+
     public synchronized Detail<Customer> customer(String id) {
         Customer c = customerById(id);
-        return new Detail<>(c, ordersWhere(o -> Objects.equals(id, o.customerId())));
+        return new Detail<>(c, matchingCustomerOrders(allOrders(), id, c.name()));
     }
 
     public synchronized Customer setCustomerStatus(String id, String status) {
         check(CUSTOMER_STATUS, status);
-        Customer updated = customerById(id).withStatus(status);
-        data.customers.put(id, updated);
-        portalAccountRepo.findByProfileId(id).ifPresent(account -> {
+        Customer existing = customerById(id);
+        Customer updated = existing.withStatus(status);
+        if (data.customers.containsKey(id)) {
+            data.customers.put(id, updated);
+        }
+        var accOpt = portalAccountRepo.findByProfileId(id);
+        if (accOpt.isEmpty() && existing.email() != null && !existing.email().isBlank()) {
+            accOpt = portalAccountRepo.findByEmailIgnoreCase(existing.email().trim());
+        }
+        if (accOpt.isPresent()) {
+            PortalAccount account = accOpt.get();
             account.setStatus(status);
+            account.setProfileId(id);
             portalAccountRepo.save(account);
-        });
+        } else if (existing.email() != null && !existing.email().isBlank()) {
+            PortalAccount created = new PortalAccount(
+                    existing.email().trim().toLowerCase(Locale.ROOT),
+                    "managed-by-admin",
+                    "CUSTOMER",
+                    existing.name(),
+                    id,
+                    existing.phone());
+            created.setStatus(status);
+            portalAccountRepo.save(created);
+        }
+        try {
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("Content-Type", "application/json");
+            headers.set("X-Internal-Key", internalKey);
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("profileId", id);
+            payload.put("email", existing.email() != null ? existing.email() : "");
+            payload.put("status", status);
+            rest.postForEntity(
+                    customerServiceUrl + "/api/internal/customers/status",
+                    new HttpEntity<>(payload, headers),
+                    String.class);
+        } catch (Exception ignored) {
+        }
         return updated;
     }
 
@@ -330,14 +425,14 @@ public class AdminService {
     }
 
     private Customer customerById(String id) {
-        Customer customer = data.customers.get(id);
-        if (customer != null) return customer;
         List<Order> all = allOrders();
-        PortalAccount account = portalAccountRepo.findByProfileId(id).orElse(null);
-        if (account != null) return customerFromAccount(account, all);
         Customer live = fetchLiveCustomers(all).stream()
                 .filter(c -> Objects.equals(id, c.id())).findFirst().orElse(null);
-        return find(live, "Customer", id);
+        if (live != null) return live;
+        PortalAccount account = portalAccountRepo.findByProfileId(id).orElse(null);
+        if (account != null) return customerFromAccount(account, all);
+        Customer demo = data.customers.get(id);
+        return find(demo, "Customer", id);
     }
 
     private Customer customerFromAccount(PortalAccount account, List<Order> allOrders) {

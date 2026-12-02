@@ -46,6 +46,10 @@ public class AccountService {
         User u = users.findByEmailIgnoreCase(r.email().trim())
                 .filter(x -> encoder.matches(r.password(), x.getPasswordHash()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Incorrect email or password"));
+        if ("BLOCKED".equalsIgnoreCase(u.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Your account has been blocked by the administrator. Please contact support.");
+        }
         return new AuthRes(tokens.create(u.getId()), dto(u));
     }
 
@@ -59,6 +63,8 @@ public class AccountService {
         User u = find(id);
         u.setName(r.name().trim());
         u.setPhone(r.phone() == null ? null : r.phone().trim());
+        u = users.save(u);
+        integrationSync.notifyCustomerUpdated(u);
         return dto(u);
     }
 
@@ -76,6 +82,8 @@ public class AccountService {
         u.setLat(r.lat());
         u.setLon(r.lon());
         u.setLocationLabel(r.label());
+        u = users.save(u);
+        integrationSync.notifyCustomerUpdated(u);
         return dto(u);
     }
 
@@ -92,12 +100,15 @@ public class AccountService {
         a.setLine(r.line().trim());
         a.setLat(r.lat());
         a.setLon(r.lon());
-        return dto(addresses.save(a));
+        Address saved = addresses.save(a);
+        integrationSync.notifyCustomerUpdated(find(uid));
+        return dto(saved);
     }
 
     @Transactional
     public void deleteAddress(Long uid, Long id) {
         addresses.findById(id).filter(a -> a.getUserId().equals(uid)).ifPresent(addresses::delete);
+        integrationSync.notifyCustomerUpdated(find(uid));
     }
 
     private User find(Long id) {
