@@ -1,0 +1,72 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "/customer/",
+      "permanent": false
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/seller-gateway/:path*",
+      "destination": "https://foodie-seller-api.onrender.com/:path*"
+    },
+    {
+      "source": "/api/rider/:path*",
+      "destination": "https://foodie-rider-api.onrender.com/api/rider/:path*"
+    },
+    {
+      "source": "/api/order-source/:path*",
+      "destination": "https://foodie-rider-api.onrender.com/api/order-source/:path*"
+    },
+    {
+      "source": "/api/tracking/:path*",
+      "destination": "https://foodie-rider-api.onrender.com/api/tracking/:path*"
+    },
+    {
+      "source": "/api/public/images/:path*",
+      "destination": "https://foodie-admin-api.onrender.com/api/public/images/:path*"
+    },
+    {
+      "source": "/uploads/:path*",
+      "destination": "https://foodie-seller-api.onrender.com/uploads/:path*"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "https://foodie-customer-api.onrender.com/api/:path*"
+    },
+    {
+      "source": "/login",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/login/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/customer",
+      "destination": "/customer/index.html"
+    },
+    {
+      "source": "/customer/:path*",
+      "destination": "/customer/index.html"
+    },
+    {
+      "source": "/seller",
+      "destination": "/seller/index.html"
+    },
+    {
+      "source": "/seller/:path*",
+      "destination": "/seller/index.html"
+    },
+    {
+      "source": "/rider",
+      "destination": "/rider/index.html"
+    },
+    {
+      "source": "/rider/:path*",
+      "destination": "/rider/index.html"
+    }
+  ]
+}
